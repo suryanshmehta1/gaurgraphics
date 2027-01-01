@@ -23,16 +23,17 @@
   %BRAND%
   <nav aria-label="Main">
     <a href="#services">Services</a><a href="#how">How it works</a><a href="#reviews">Reviews</a><a href="#contact">Find us</a>
-    <span class="auth-links" id="authLinks"><a href="/portal#login">Log in</a><a class="btn small" href="/portal#signup">Sign up</a></span>
+    <a class="auth-link" href="/login">Log in</a><a class="btn small" href="/signup">Sign up</a>
   </nav>
 </header>
 
 <main id="main">
 <section class="hero" id="top" data-theme="dark" aria-label="New Gaur Graphics">
+  <span class="ring" aria-hidden="true"></span>
   <div class="copy">
-    <h1 class="display" id="title">Print that carries your name.</h1>
-    <p class="lede">Design and printing in Jodhpur, from visiting cards to wedding invitations to shop boards. Order from your phone and see when it will be ready.</p>
-    <div class="cta-row"><a class="btn" href="/portal#new">Place an order</a><a class="btn ghost" href="#services">See what we make</a></div>
+    <h1 class="display" id="title" data-split>Print that carries your name.</h1>
+    <p class="lede" data-fade>Design and printing in Jodhpur, from visiting cards to wedding invitations to shop boards. Order from your phone and see when it will be ready.</p>
+    <div class="cta-row" data-fade><a class="btn magnet" href="/portal#new">Place an order</a><a class="btn ghost magnet" href="#services">See what we make</a></div>
     <p class="notice" id="notice" hidden></p>
   </div>
   <div class="stack" aria-hidden="true">
@@ -40,6 +41,7 @@
     <div class="piece p-card"><img src="/brand/logo-emblem-green.png" alt="" width="337" height="350"><div><span class="t">Gaur Graphics</span><span class="l"></span><span class="l"></span><span class="l"></span></div></div>
     <div class="piece p-label"><img src="/brand/logo-emblem-green.png" alt="" width="337" height="350"></div>
   </div>
+  <span class="rule" aria-hidden="true"></span>
 </section>
 
 <div class="strip" aria-hidden="true">
@@ -52,7 +54,7 @@
 <section id="services" data-theme="light" aria-labelledby="sv">
   <div class="wrap">
     <div class="sec-head">
-      <h2 id="sv">What we make</h2>
+      <h2 id="sv" data-split>What we make</h2>
       <div class="tabs" role="group" aria-label="Filter services">
         <button type="button" data-f="all" aria-pressed="true">All</button>
         <button type="button" data-f="design" aria-pressed="false">Design</button>
@@ -65,8 +67,8 @@
 
 <section class="proc" id="how" data-theme="dark" aria-labelledby="hw">
   <div class="wrap">
-    <h2 id="hw">Order from your phone. Know when to collect.</h2>
-    <div class="proc-grid"><span class="line" aria-hidden="true"></span>
+    <h2 id="hw" data-split>Order from your phone. Know when to collect.</h2>
+    <div class="proc-grid"><span class="line" aria-hidden="true"><i></i></span>
     <ol>
       <li><b>Tell us the job</b><p>Pick the service and add the size, quantity and the date you need it.</p></li>
       <li><b>Pay a small advance</b><p>Scan a UPI code, or pay cash at the shop and enter the code we give you.</p></li>
@@ -79,7 +81,7 @@
 
 <section id="about" data-theme="light" aria-labelledby="ab">
   <div class="wrap">
-    <h2 id="ab" class="statement">Your name goes on everything we print, so we design it and print it in one place, and we get it right.</h2>
+    <h2 id="ab" class="statement" data-words>Your name goes on everything we print, so we design it and print it in one place, and we get it right.</h2>
     <div class="about-more">
       <p>New Gaur Graphics is a design and printing shop in Jodhpur. Shops come to us for visiting cards, bill books, letterheads, labels, flex banners, vinyl and LED boards. Families come for wedding cards, photo frames and gifts. Schools and offices come for ID cards.</p>
       <p class="hi" lang="hi">जोधपुर में विजिटिंग कार्ड, शादी कार्ड, फ्लेक्स प्रिंटिंग, लोगो डिज़ाइन और हर तरह का प्रिंटिंग काम।</p>
@@ -89,17 +91,16 @@
 
 <section class="reviews" id="reviews" data-theme="light" aria-labelledby="rv">
   <div class="wrap">
-    <h2 id="rv">What clients say</h2>
-    <p class="empty" id="reviewEmpty">No reviews yet. Collected an order from us? <a href="/portal#review">Write the first one</a>.</p>
-    <ul class="quotes" id="reviewList"></ul>
-    <p class="cta-row"><a class="btn ghost" href="/portal#review">Write a review</a><a class="btn ghost" id="googleReviews" href="#" rel="noopener" hidden>Review us on Google</a></p>
+    <div class="sec-head"><h2 id="rv">What our customers say</h2><a class="btn ghost" href="/portal#review">Write a review</a></div>
+    <p id="rv-empty">Collected an order from us? Be the first to write a review.</p>
+    <ul class="rv-list" id="rv-list"></ul>
   </div>
 </section>
 
 <section class="contact" id="contact" data-theme="dark" aria-labelledby="ct">
   <img class="mark" src="/brand/logo-emblem.png" alt="" width="337" height="350" loading="lazy">
   <div class="wrap">
-    <h2 id="ct">Bring us the idea. We will print it.</h2>
+    <h2 id="ct" data-split>Bring us the idea. We will print it.</h2>
     <dl>
       <dt>Shop</dt><dd id="c-addr">Opp. Pal Balaji Temple, Jodhpur, Rajasthan</dd>
       <dt>Phone</dt><dd><a id="c-phone" href="tel:+919660590284">+91 96605 90284</a></dd>
@@ -128,6 +129,9 @@
   <form id="chatForm" autocomplete="off"><input id="chatInput" placeholder="Ask about a service, price, or order" aria-label="Your message" maxlength="200"><button type="submit">Send</button></form>
 </section>
 
+<script src="/vendor/gsap/gsap.min.js"></script>
+<script src="/vendor/gsap/ScrollTrigger.min.js"></script>
+<script src="/vendor/lenis/lenis.min.js"></script>
 <script src="/js/main.js" defer></script>
 <script src="/js/chatbot.js" defer></script>
 </body>

@@ -47,38 +47,65 @@
     nav.replaceChildren();
     if (!me) return;
     const add = (label, hash) => nav.append(h('a', { href: hash }, label));
-    if (isStaff()) { add('Dashboard', '#dash'); add('Orders', '#staff'); if (me.role === 'admin') { add('Reviews', '#reviews'); add('Team', '#team'); add('Settings', '#settings'); } }
-    else { add('My orders', '#orders'); add('New order', '#new'); add('Write a review', '#review'); }
-    nav.append(h('button', { class: 'btn small ghost', onclick: async () => { await api('POST', '/api/auth/logout'); me = null; location.hash = ''; render(); } }, 'Log out'));
+    if (isStaff()) { add('Dashboard', '#dash'); add('Orders', '#staff'); if (me.role === 'admin') { add('Team', '#team'); add('Settings', '#settings'); } }
+    else { add('My orders', '#orders'); add('New order', '#new'); add('Review', '#review'); }
+    nav.append(h('button', { class: 'btn small ghost', onclick: async () => { await api('POST', '/api/auth/logout'); me = null; location.href = '/login'; } }, 'Log out'));
   }
 
   /* ---------- auth ---------- */
+  const panel = (title, ...kids) => app.replaceChildren(h('div', { class: 'panel narrow' }, h('h1', {}, title), ...kids, h('p', {}, h('a', { href: '/login' }, 'Back to log in'))));
+  function forgotView() {
+    const id = h('input', { id: 'fid', autocomplete: 'username' }), err = h('p', { class: 'err', role: 'alert' });
+    panel('Forgot password', h('form', { onsubmit: async (e) => {
+      e.preventDefault(); err.textContent = '';
+      try {
+        await api('POST', '/api/auth/forgot', { id: id.value });
+        const wa = String(meta.shop.whatsapp || '').replace(/\D/g, '').replace(/^(\d{10})$/, '91$1');
+        panel('Request sent', h('p', {}, 'If that account exists, the shop will send a reset link on WhatsApp to your registered number.'),
+          h('p', {}, h('a', { class: 'btn', href: 'https://wa.me/' + wa + '?text=' + encodeURIComponent('Hello, I forgot my password. Please send me a reset link.'), target: '_blank', rel: 'noopener' }, 'Message the shop')));
+      } catch (x) { err.textContent = x.message; }
+    } }, h('label', { for: 'fid' }, 'Mobile number or email'), id, err, h('button', { class: 'btn', type: 'submit' }, 'Request reset link')));
+  }
+  function resetView(token) {
+    const input = (n) => h('input', { id: n, type: 'password', autocomplete: 'new-password' });
+    const a = input('np'), b = input('np2'), err = h('p', { class: 'err', role: 'alert' });
+    panel('Set a new password', h('form', { onsubmit: async (e) => {
+      e.preventDefault(); err.textContent = '';
+      if (a.value !== b.value) { err.textContent = 'The two passwords do not match.'; return; }
+      try { await api('POST', '/api/auth/reset', { token, password: a.value }); me = null; history.replaceState(null, '', '/login'); authView(); toast('Password changed. Log in with the new one.'); }
+      catch (x) { err.textContent = x.message; }
+    } }, h('label', { for: 'np' }, 'New password (at least 8 characters)'), a, h('label', { for: 'np2' }, 'Confirm password'), b, err, h('button', { class: 'btn', type: 'submit' }, 'Save password')));
+  }
+
   function authView(mode = 'login') {
-    const signup = mode === 'signup';
+    const signup = mode === 'register';
     const err = h('p', { class: 'err', role: 'alert' });
     const f = (label, name, type = 'text', extra = {}) => [h('label', { for: name }, label), h('input', { id: name, name, type, ...extra })];
-    const showPw = h('input', { type: 'checkbox', onchange: (e) => form.querySelectorAll('[data-pw]').forEach((i) => (i.type = e.target.checked ? 'text' : 'password')) });
-    const pw = (label, name, auto, extra = {}) => f(label, name, 'password', { autocomplete: auto, 'data-pw': true, ...extra });
+    const btn = h('button', { class: 'btn', type: 'submit' }, signup ? 'Create account' : 'Log in');
+    const show = h('input', { type: 'checkbox', onchange: (e) => form.querySelectorAll('[data-pw]').forEach((i) => (i.type = e.target.checked ? 'text' : 'password')) });
     const form = h('form', { novalidate: true, onsubmit: async (e) => {
       e.preventDefault(); err.textContent = '';
       const d = Object.fromEntries(new FormData(form));
       if (signup && d.password !== d.confirm) { err.textContent = 'The two passwords do not match.'; return; }
+      btn.disabled = true;
       try {
         const r = signup ? await api('POST', '/api/auth/register', { name: d.name, phone: d.phone, email: d.email, password: d.password }) : await api('POST', '/api/auth/login', { id: d.id, password: d.password });
         me = r.user; await boot();
-        const want = location.hash;
-        go(isStaff() ? '#dash' : /^#(new|review|order)/.test(want) ? want : '#orders');
-      } catch (x) { err.textContent = x.message; }
+        const next = /^#(new|review|order)/.test(location.hash) && !isStaff() ? location.hash : isStaff() ? '#dash' : '#orders';
+        history.replaceState(null, '', '/portal' + next); render();
+      } catch (x) { err.textContent = x.message; btn.disabled = false; }
     } },
-      signup ? [f('Full name', 'name', 'text', { autocomplete: 'name' }), f('Mobile number', 'phone', 'tel', { autocomplete: 'tel', inputmode: 'numeric', placeholder: '10 digits' }), f('Email (optional)', 'email', 'email', { autocomplete: 'email' }), pw('Password', 'password', 'new-password', { placeholder: 'At least 8 characters' }), pw('Confirm password', 'confirm', 'new-password')]
-        : [f('Phone or email', 'id', 'text', { autocomplete: 'username' }), pw('Password', 'password', 'current-password')],
-      h('label', { class: 'check' }, showPw, 'Show password'),
-      err, h('button', { class: 'btn wide', type: 'submit' }, signup ? 'Sign up' : 'Log in'));
-    app.replaceChildren(h('div', { class: 'auth' },
-      h('h1', {}, signup ? 'Create your account' : 'Welcome back'),
-      h('p', { class: 'muted' }, signup ? 'Order online, upload your files and track when your job will be ready.' : 'Log in to see your orders.'),
-      form,
-      h('p', { class: 'switch' }, signup ? 'Already have an account? ' : 'New here? ', h('a', { href: signup ? '#login' : '#signup' }, signup ? 'Log in' : 'Sign up'))));
+      signup ? [f('Full name', 'name', 'text', { autocomplete: 'name' }), f('Mobile number', 'phone', 'tel', { autocomplete: 'tel', inputmode: 'numeric', placeholder: '10 digits' }), f('Email (optional)', 'email', 'email', { autocomplete: 'email' }),
+        f('Password', 'password', 'password', { autocomplete: 'new-password', placeholder: 'At least 8 characters', 'data-pw': true }), f('Confirm password', 'confirm', 'password', { autocomplete: 'new-password', 'data-pw': true })]
+        : [f('Mobile number or email', 'id', 'text', { autocomplete: 'username' }), f('Password', 'password', 'password', { autocomplete: 'current-password', 'data-pw': true })],
+      h('label', { class: 'check' }, show, 'Show password'), err, btn,
+      signup ? null : h('p', { class: 'switch' }, h('a', { href: '#forgot', onclick: (e) => { e.preventDefault(); forgotView(); } }, 'Forgot password?')));
+    const swap = (m) => (e) => { e.preventDefault(); history.replaceState(null, '', (m === 'register' ? '/signup' : '/login') + location.hash); authView(m); };
+    app.replaceChildren(h('div', { class: 'auth-page' },
+      h('aside', {}, h('img', { src: '/brand/logo-emblem.png', alt: '', width: '96', height: '100' }), h('h2', {}, 'New Gaur Graphics'),
+        h('ul', {}, ['Place an order and upload your files', 'Pay the advance by UPI or cash', 'See when your job will be ready'].map((t) => h('li', {}, t)))),
+      h('section', {}, h('h1', {}, signup ? 'Sign up' : 'Log in'), form,
+        h('p', { class: 'switch' }, signup ? 'Already have an account? ' : 'New customer? ', h('a', { href: signup ? '/login' : '/signup', onclick: swap(signup ? 'login' : 'register') }, signup ? 'Log in' : 'Create an account')))));
   }
 
   /* ---------- order data ---------- */
@@ -110,7 +137,27 @@
       h('span', { class: 'muted' }, o.id + ' · ' + fmtShort(o.created)),
       h('span', {}, o.status === 'awaiting_advance' ? 'Pay ' + inr(o.advance) + ' to start' : o.eta && o.status !== 'completed' ? 'Ready ' + rel(o.eta) : '')))) :
       h('div', { class: 'panel' }, h('h2', {}, 'No orders yet'), h('p', { class: 'muted' }, 'Choose a service, describe the job and pay a small advance. Your tracker appears here.'), h('p', {}, h('a', { class: 'btn', href: '#new' }, 'Place your first order')));
-    app.replaceChildren(h('div', { class: 'row between' }, h('div', {}, h('h1', {}, 'Hi ' + me.name.split(' ')[0]), h('p', { class: 'muted' }, 'Your orders')), h('a', { class: 'btn', href: '#new' }, 'New order')), list);
+    app.replaceChildren(h('div', { class: 'row between' }, h('div', {}, h('h1', {}, 'Hi ' + me.name.split(' ')[0]), h('p', { class: 'muted' }, 'Your orders')), h('p', { class: 'row' }, h('a', { class: 'btn ghost', href: '#review' }, 'Write a review'), h('a', { class: 'btn', href: '#new' }, 'New order'))), list);
+  }
+
+  // what the shop needs to receive to print each item
+  const NEEDS = {
+    'photo-frame': 'Upload the original photo (not a screenshot). Write the frame size in the notes if you know it.',
+    'visiting-card-printing': 'Front and back, 3.5 x 2 inch, PDF or CDR, 300 DPI.',
+    'wedding-card-printing': 'All pages as PDF or CDR at the final card size, 300 DPI. Check names and dates carefully.',
+    'flex-printing': 'PDF, CDR or large JPG in the banner’s proportion. Write width x height in feet.',
+    'banner-printing': 'PDF, CDR or large JPG in the banner’s proportion. Write width x height in feet.',
+    'vinyl-printing': 'PDF, CDR or large JPG. Write the size and where it will be stuck.',
+    'led-board': 'Logo and shop name as PDF or CDR. Write the board size in feet.',
+    'id-card-printing': 'Card design, plus a ZIP of photos and a list of names and details.',
+    'customized-gifts': 'A clear photo or logo. Write the item and any name to print.'
+  };
+  const needText = (slug) => NEEDS[slug] || 'PDF or CDR at the final print size, 300 DPI, text converted to curves.';
+  async function uploadFile(file) {
+    const r = await api('POST', '/api/uploads', { name: file.name, size: file.size });
+    const res = await fetch(r.url, { method: 'PUT', headers: { 'Content-Type': file.type || 'application/octet-stream' }, body: file });
+    if (!res.ok) throw new Error('Could not upload ' + file.name + '. Try again.');
+    return { key: r.key, name: file.name };
   }
 
   function newOrder(slug) {
@@ -121,106 +168,87 @@
     const sel = h('select', { id: 'service', required: true },
       h('option', { value: '' }, 'Choose a service'),
       ['design', 'print'].map((g) => h('optgroup', { label: g === 'design' ? 'Design' : 'Printing' }, services.filter((s) => s.group === g).map((s) => h('option', { value: s.slug, selected: s.slug === slug }, s.name)))));
-    const advNote = h('p', { class: 'hint' });
-    const radio = (value, label) => h('label', { class: 'check' }, h('input', { type: 'radio', name: 'design', value, onchange: () => upd() }), label);
-    const designBox = h('fieldset', {}, h('legend', {}, 'Do you need a design made?'), radio('needed', 'Yes, design it for me'), radio('ready', 'No, I have a file to print'));
-    const fileLabel = h('label', { for: 'files' });
-    const fileInput = h('input', { id: 'files', type: 'file', multiple: true, accept: '.jpg,.jpeg,.png,.webp,.heic,.pdf,.cdr,.psd,.ai' });
-    const fileHint = h('p', { class: 'hint' });
-    const detailsLabel = h('label', { for: 'details' });
-    const details = h('textarea', { id: 'details', maxlength: '1500' });
-    const fileBox = h('div', {}, fileLabel, fileInput, fileHint);
-    const picked = () => services.find((x) => x.slug === sel.value);
-    const design = () => designBox.querySelector('input:checked')?.value || '';
-    function upd() {
-      const s = picked(), photo = s?.upload === 'photo', ready = design() === 'ready';
-      advNote.textContent = s ? `Advance to pay now: ${inr(s.advance)}. Work starts after it is confirmed.` : '';
-      designBox.hidden = !s || s.group !== 'print' || photo;
-      // print jobs: the upload appears only after the client answers "No"
-      fileBox.hidden = !designBox.hidden && !ready;
-      fileLabel.textContent = photo ? 'Upload your photo' : !designBox.hidden && ready ? 'Upload what to print' : 'Photos or reference files (optional)';
-      fileHint.textContent = 'JPG, PNG, PDF, CDR, PSD or AI. Up to 5 files, 25 MB each.';
-      detailsLabel.textContent = photo || (!designBox.hidden && ready) ? 'Notes (size, finish, anything else)' : 'What do you need?';
-      details.placeholder = photo ? 'Frame size and style, e.g. 12x18 inch, black' : 'Size, text to print, colours, paper type';
-    }
+    const advNote = h('p', { class: 'hint', id: 'advnote' });
+    const upd = () => { const s = services.find((x) => x.slug === sel.value); advNote.textContent = s ? `Advance to pay now: ${inr(s.advance)}. Work starts after it is confirmed.` : '';
+      const frame = sel.value === 'photo-frame', print = s && s.group === 'print' && !frame, c = choice();
+      ask.hidden = !print;
+      fileBox.hidden = !s || (print && c !== 'no');
+      const own = print && c === 'no';
+      fileLabel.textContent = frame ? 'Upload your photo' : own ? 'Upload your design' : 'Upload photos, logo or a sample (optional)';
+      fileHint.textContent = (frame || own ? needText(sel.value) + ' ' : '') + 'Up to 5 files, 50 MB each.';
+      checkSize();
+    };
     sel.addEventListener('change', upd);
-    const err = h('p', { class: 'err', role: 'alert' });
-    const submit = h('button', { class: 'btn', type: 'submit' }, 'Place order');
-    const today = new Date().toISOString().slice(0, 10);
-    const uploaded = new Map(); // keeps finished uploads if the order needs a retry
-    async function upload(file) {
-      if (uploaded.has(file)) return uploaded.get(file);
-      const u = await api('POST', '/api/uploads', { name: file.name, size: file.size });
-      const res = await fetch(u.url, { method: 'PUT', headers: { 'Content-Type': u.type }, body: file });
-      if (!res.ok) throw new Error(`Could not upload ${file.name}. Check your connection and try again.`);
-      uploaded.set(file, u.token);
-      return u.token;
+    const radio = (v, label) => h('label', { class: 'check' }, h('input', { type: 'radio', name: 'design', value: v }), label);
+    const ask = h('fieldset', { class: 'choice', onchange: () => upd() }, h('legend', {}, 'Do you need us to make the design?'), radio('yes', 'Yes, design it for me'), radio('no', 'No, I have my design'));
+    const fileLabel = h('label', { for: 'files' }), fileHint = h('p', { class: 'hint' });
+    const fileIn = h('input', { id: 'files', type: 'file', multiple: true, accept: '.jpg,.jpeg,.png,.webp,.heic,.pdf,.cdr,.ai,.psd,.eps,.svg,.tif,.tiff,.zip' });
+    const fileBox = h('div', {}, fileLabel, fileIn, fileHint);
+    const choice = () => ask.querySelector('input:checked')?.value;
+    const big = h('div', { class: 'banner', role: 'alert' });
+    big.hidden = true;
+    fileBox.append(big);
+    const tooBig = () => [...fileIn.files].filter((x) => x.size > 50 * 1024 * 1024);
+    function checkSize() {
+      const list = tooBig();
+      big.hidden = !list.length;
+      const wa = String(meta.shop.whatsapp || '').replace(/\D/g, '').replace(/^(\d{10})$/, '91$1');
+      big.replaceChildren(h('p', {}, `Too big: ${list.map((x) => `${x.name} (${Math.ceil(x.size / 1048576)} MB)`).join(', ')}. The limit is 50 MB per file. Compress it into a ZIP, or send it to the shop on WhatsApp.`),
+        h('p', {}, h('a', { href: 'https://wa.me/' + wa, target: '_blank', rel: 'noopener' }, 'Send on WhatsApp')));
     }
+    fileIn.addEventListener('change', checkSize);
+    const err = h('p', { class: 'err', role: 'alert' });
+    const today = new Date().toISOString().slice(0, 10);
     const form = h('form', { novalidate: true, onsubmit: async (e) => {
       e.preventDefault(); err.textContent = '';
-      const list = fileBox.hidden ? [] : [...fileInput.files];
-      if (!picked()) { err.textContent = 'Choose a service.'; return; }
-      if (!designBox.hidden && !design()) { err.textContent = 'Choose whether you need a design made.'; return; }
-      if (!designBox.hidden && design() === 'ready' && !list.length) { err.textContent = 'Upload the file you want printed.'; return; }
-      if (list.length > 5) { err.textContent = 'Attach up to 5 files.'; return; }
-      if (picked().upload === 'photo' && !list.length) { err.textContent = 'Upload the photo you want framed.'; return; }
-      submit.disabled = true;
+      const btn = form.querySelector('[type=submit]');
+      const picked = fileBox.hidden ? [] : [...fileIn.files];
       try {
-        const tokens = [];
-        for (const [i, file] of list.entries()) { submit.textContent = `Uploading ${i + 1} of ${list.length}…`; tokens.push(await upload(file)); }
-        submit.textContent = 'Placing order…';
-        const r = await api('POST', '/api/orders', { service: sel.value, quantity: $('#qty').value, neededBy: $('#need').value, details: details.value, design: design(), files: tokens });
+        const s = services.find((x) => x.slug === sel.value);
+        if (!s) throw new Error('Choose a service.');
+        if (!ask.hidden && !choice()) throw new Error('Tell us if you need us to make the design.');
+        if (!picked.length && (sel.value === 'photo-frame' || (!ask.hidden && choice() === 'no'))) throw new Error(sel.value === 'photo-frame' ? 'Upload the photo to be framed.' : 'Upload your design so we can print it.');
+        if (picked.length > 5) throw new Error('Choose up to 5 files.');
+        if (picked.length && tooBig().length) throw new Error('Remove files over 50 MB to continue.');
+        btn.disabled = true;
+        const files = [];
+        for (const file of picked) { btn.textContent = `Uploading ${files.length + 1} of ${picked.length}…`; files.push(await uploadFile(file)); }
+        const r = await api('POST', '/api/orders', { service: sel.value, quantity: $('#qty').value, neededBy: $('#need').value, details: $('#details').value, files, designNeeded: ask.hidden ? undefined : choice() === 'yes' });
         await loadOrders(); toast('Order placed. Now pay the advance.'); go('#order/' + r.order.id);
-      } catch (x) { err.textContent = x.message; submit.disabled = false; submit.textContent = 'Place order'; }
+      } catch (x) { err.textContent = x.message; btn.disabled = false; btn.textContent = 'Place order and pay advance'; }
     } },
-      h('label', { for: 'service' }, 'Service'), sel, advNote, designBox, fileBox,
-      h('div', { class: 'grid2' }, h('div', {}, h('label', { for: 'qty' }, 'Quantity'), h('input', { id: 'qty', placeholder: 'e.g. 500 cards, 1 frame' })),
+      h('label', { for: 'service' }, 'Service'), sel, advNote, ask, fileBox,
+      h('div', { class: 'grid2' }, h('div', {}, h('label', { for: 'qty' }, 'Quantity'), h('input', { id: 'qty', placeholder: 'e.g. 500 cards, 1 banner 6x3 ft' })),
         h('div', {}, h('label', { for: 'need' }, 'Needed by (optional)'), h('input', { id: 'need', type: 'date', min: today }))),
-      detailsLabel, details,
-      err, h('p', { class: 'row' }, submit, h('a', { class: 'btn ghost', href: '#orders' }, 'Cancel')));
+      h('label', { for: 'details' }, 'Notes (size, text, colours)'), h('textarea', { id: 'details', placeholder: 'Size, text to print, colours, paper type. Not needed if your file says it all.', maxlength: '1500' }),
+      err, h('p', { class: 'row' }, h('button', { class: 'btn', type: 'submit' }, 'Place order and pay advance'), h('a', { class: 'btn ghost', href: '#orders' }, 'Cancel')));
     app.replaceChildren(h('h1', {}, 'New order'), h('p', { class: 'muted' }, 'You will pay the advance on the next screen.'), h('div', { class: 'panel' }, form));
     upd();
   }
 
   /* ---------- client review ---------- */
+  function googleStep(url, text, rating) {
+    return h('div', { class: 'panel' }, h('h2', {}, 'Post it on Google too'),
+      h('p', { class: 'muted' }, `Google only lets you post your own review. Copy your words, open Google, choose ${rating} stars and paste.`),
+      h('p', { class: 'row' }, h('button', { class: 'btn', type: 'button', onclick: async () => {
+        window.open(url, '_blank', 'noopener');
+        try { await navigator.clipboard.writeText(text); toast('Review copied. Paste it on Google.'); } catch { toast('Copy your review text, then paste it on Google.'); }
+      } }, 'Copy and open Google')));
+  }
   async function reviewView() {
     const d = await api('GET', '/api/testimonials/mine');
-    const title = h('h1', {}, 'Write a review');
-    if (!d.canPost) { app.replaceChildren(title, h('div', { class: 'panel' }, h('p', {}, 'You can write a review after you have collected an order.'), h('p', {}, h('a', { class: 'btn', href: '#orders' }, 'My orders')))); return; }
-    const text = h('textarea', { id: 'rtext', maxlength: '600' }, d.testimonial?.text || '');
+    const title = h('h1', {}, 'Your review');
+    if (!d.eligible) return app.replaceChildren(title, h('div', { class: 'panel' }, h('p', {}, 'You can write a review after you collect your first order.')));
+    const rating = h('select', { id: 'rating' }, h('option', { value: '' }, 'Choose'), [5, 4, 3, 2, 1].map((n) => h('option', { value: n, selected: d.mine?.rating === n }, '★'.repeat(n) + ` (${n})`)));
+    const text = h('textarea', { id: 'rtext', maxlength: '500' }, d.mine?.text || '');
     const err = h('p', { class: 'err', role: 'alert' });
-    // shown to every reviewer, whatever rating they gave
-    const google = (url) => url ? h('div', { class: 'panel' }, h('h2', {}, 'Post it on Google too'), h('p', {}, 'Google only accepts reviews from your own account. Copy your text, then paste it on Google and choose your stars.'),
-      h('p', { class: 'row' }, h('button', { class: 'btn ghost', type: 'button', onclick: async () => { try { await navigator.clipboard.writeText(text.value); toast('Copied.'); } catch { text.select(); toast('Select and copy your text.', true); } } }, 'Copy my review'),
-        h('a', { class: 'btn', href: url, target: '_blank', rel: 'noopener' }, 'Open Google review'))) : null;
-    const stars = h('fieldset', {}, h('legend', {}, 'Your rating'), h('div', { class: 'rate' }, [1, 2, 3, 4, 5].map((n) => h('label', {}, h('input', { type: 'radio', name: 'rating', value: String(n), checked: d.testimonial?.rating === n }), n + ' ★'))));
-    const after = h('div', {}, d.testimonial ? google(d.reviewUrl) : null);
-    const form = h('form', { novalidate: true, onsubmit: async (e) => {
-      e.preventDefault(); err.textContent = '';
-      try {
-        const r = await api('POST', '/api/testimonials', { rating: Number(stars.querySelector('input:checked')?.value), text: text.value });
-        toast('Thank you. It will appear on the website after the shop approves it.');
-        after.replaceChildren(google(r.reviewUrl) || '');
-      } catch (x) { err.textContent = x.message; }
-    } }, stars, h('label', { for: 'rtext' }, 'Your experience'), text, h('p', { class: 'hint' }, 'Your first name, service and review are shown on the website.'), err, h('p', {}, h('button', { class: 'btn', type: 'submit' }, d.testimonial ? 'Update review' : 'Post review')));
-    app.replaceChildren(title, h('div', { class: 'panel' }, form), after);
-  }
-
-  /* ---------- admin: reviews ---------- */
-  async function reviewsAdmin() {
-    const { testimonials } = await api('GET', '/api/admin/testimonials');
-    app.replaceChildren(h('h1', {}, 'Reviews'), h('p', { class: 'muted' }, 'Approved reviews appear on the home page.'),
-      ...(testimonials.length ? testimonials.map((t) => h('div', { class: 'panel' }, h('h2', {}, `${t.name}, ${t.rating} of 5`), h('p', { class: 'muted' }, t.serviceName + ' · ' + fmtShort(t.created)), h('p', {}, t.text),
-        h('p', {}, h('button', { class: t.approved ? 'btn small ghost' : 'btn small', type: 'button', onclick: async () => { try { await api('PATCH', '/api/admin/testimonials/' + t.id, { approved: !t.approved }); render(); } catch (x) { toast(x.message, true); } } }, t.approved ? 'Hide from website' : 'Approve'))))
-        : [h('div', { class: 'panel' }, h('p', { class: 'muted' }, 'No reviews yet.'))]));
-  }
-
-  /* ---------- order files ---------- */
-  function filesBlock(o) {
-    if (!o.files.length) return null;
-    return h('div', {}, h('p', { class: 'muted' }, 'Files'), h('p', { class: 'row' }, o.files.map((f, i) => h('button', { class: 'btn small ghost', type: 'button', onclick: async () => {
-      try { const r = await api('GET', `/api/orders/${o.id}/files/${i}`); const a = h('a', { href: r.url, download: r.name }); document.body.append(a); a.click(); a.remove(); } catch (x) { toast(x.message, true); }
-    } }, 'Download ' + f.name))));
+    app.replaceChildren(title, h('div', { class: 'panel' }, h('label', { for: 'rating' }, 'Rating'), rating, h('label', { for: 'rtext' }, 'Your experience'), text,
+      h('p', { class: 'hint' }, 'Shown on our website with your first name and last initial.'), err,
+      h('p', {}, h('button', { class: 'btn', type: 'button', onclick: async () => {
+        err.textContent = '';
+        try { await api('POST', '/api/testimonials', { rating: Number(rating.value), text: text.value }); toast('Review posted.'); await reviewView(); } catch (x) { err.textContent = x.message; }
+      } }, 'Post review'))),
+      d.mine && d.googleUrl ? googleStep(d.googleUrl, d.mine.text, d.mine.rating) : '');
   }
 
   /* ---------- order detail ---------- */
@@ -352,8 +380,10 @@
       h('div', { class: 'panel' }, etaBlock(o)),
       ...(staff ? staffPanel(o) : [paymentPanelClient(o)]),
       h('div', { class: 'panel' }, h('h2', {}, 'Job details'),
-        h('dl', { class: 'kv' }, h('dt', {}, 'Quantity'), h('dd', {}, o.quantity || 'Not given'), h('dt', {}, 'Needed by'), h('dd', {}, o.neededBy || 'Not given'), h('dt', {}, 'Design'), h('dd', {}, o.design === 'needed' ? 'Needs to be made' : o.design === 'ready' ? 'Client has a design' : 'Not applicable'), h('dt', {}, 'Details'), h('dd', {}, o.details || 'None')),
-        filesBlock(o), money(o)),
+        h('dl', { class: 'kv' }, h('dt', {}, 'Quantity'), h('dd', {}, o.quantity || 'Not given'), h('dt', {}, 'Needed by'), h('dd', {}, o.neededBy || 'Not given'), h('dt', {}, 'Details'), h('dd', {}, o.details),
+          o.designNeeded === undefined ? null : [h('dt', {}, 'Design'), h('dd', {}, o.designNeeded ? 'Shop to make it' : 'Supplied by customer')],
+          (o.files || []).length ? [h('dt', {}, 'Files'), h('dd', {}, o.files.map((n, i) => h('div', {}, h('a', { href: `/api/orders/${o.id}/files/${i}` }, n))))] : null),
+        money(o)),
       h('div', { class: 'panel' }, h('h2', {}, 'History'), history(o)));
   }
 
@@ -459,13 +489,24 @@
       const f = (id, l, v, e) => field(id, l, v, e);
       const ph = f('sp', 'Phone', s.shop.phoneRaw, { placeholder: s.shop.defaults.phone }), wa = f('sw', 'WhatsApp number', s.shop.whatsappRaw, { placeholder: 'Same as phone' });
       const em = f('se', 'Email', s.shop.email === s.shop.defaults.email ? '' : s.shop.email, { placeholder: s.shop.defaults.email });
-      const rv = f('sr', 'Google review link', s.shop.reviewUrl, { placeholder: 'https://g.page/r/…/review' });
       const ad = f('sa', 'Address', s.shop.address === s.shop.defaults.address ? '' : s.shop.address, { placeholder: s.shop.defaults.address, maxlength: '160' });
       const ho = f('sh', 'Opening hours', s.shop.hours, { placeholder: 'e.g. Mon to Sat, 10 am to 8 pm', maxlength: '160' });
       const an = f('sn', 'Notice on the home page', s.shop.announcement, { placeholder: 'e.g. Wedding card orders open for the season', maxlength: '160' });
+      const rv = f('sr', 'Google review link', s.shop.reviewUrl, { placeholder: 'https://g.page/r/…/review', maxlength: '300' });
+      const all = (await api('GET', '/api/testimonials/all')).testimonials;
+      const resets = (await api('GET', '/api/resets')).resets;
+      const sendReset = async (u) => {
+        const { token } = await api('POST', '/api/resets/' + u.id);
+        const msg = `Reset your New Gaur Graphics password (valid 30 minutes): ${location.origin}/login#reset/${token}`;
+        const to = u.phone ? 'https://wa.me/91' + u.phone : null;
+        if (to) window.open(to + '?text=' + encodeURIComponent(msg), '_blank', 'noopener');
+        else location.href = `mailto:${u.email}?subject=Password%20reset&body=${encodeURIComponent(msg)}`;
+      };
       body = [
         h('div', { class: 'panel' }, h('h2', {}, 'Shop details'), h('p', { class: 'muted' }, 'These appear in the contact section, the chat assistant and the call buttons. Leave a field empty to use the default shown in grey.'),
           h('div', { class: 'grid2' }, ph.el, wa.el, em.el, ad.el, ho.el, an.el, rv.el)),
+        h('div', { class: 'panel' }, h('h2', {}, 'Password reset requests'), resets.length ? h('ul', { class: 'mini' }, resets.map((u) => h('li', {}, h('span', {}, `${u.name}, ${u.phone || u.email}`), h('button', { class: 'btn small', type: 'button', onclick: () => sendReset(u) }, 'Send link')))) : h('p', { class: 'muted' }, 'No requests.')),
+        h('div', { class: 'panel' }, h('h2', {}, 'Customer reviews'), all.length ? h('ul', { class: 'mini' }, all.map((t) => h('li', {}, h('span', {}, `${t.name}, ${t.rating}★: ${t.text}`), h('button', { class: 'btn small ghost', type: 'button', onclick: async () => { await api('PATCH', '/api/testimonials/' + t.id, { hidden: !t.hidden }); settingsView('shop'); } }, t.hidden ? 'Show' : 'Hide')))) : h('p', { class: 'muted' }, 'No reviews yet.')),
         err, h('p', {}, h('button', { class: 'btn', type: 'button', onclick: () => save({ shop: { phone: ph.i.value, whatsapp: wa.i.value, email: em.i.value, address: ad.i.value, hours: ho.i.value, announcement: an.i.value, reviewUrl: rv.i.value } }) }, 'Save shop details'))];
     } else {
       body = [h('div', { class: 'panel' }, h('h2', {}, 'Signed in'), h('p', { class: 'muted' }, `${me.name}, ${me.email}`)), h('div', { class: 'panel' }, h('h2', {}, 'Change my password'), pwForm())];
@@ -483,14 +524,17 @@
   /* ---------- router ---------- */
   async function render() {
     renderNav();
+    if (location.hash.startsWith('#reset/')) return resetView(location.hash.slice(7));
+    if (!me) {
+      if (location.hash === '#forgot') return forgotView();
+      return authView(location.pathname.startsWith('/signup') || /^#(new|register)/.test(location.hash) ? 'register' : 'login');
+    }
     const [route, arg] = location.hash.replace(/^#/, '').split('/');
-    if (!me) return authView(route === 'signup' || route === 'new' ? 'signup' : 'login');
     try {
       if (isStaff()) {
         if (route === 'order') return orderView(arg);
         if (route === 'team' && me.role === 'admin') return await teamView();
         if (route === 'settings' && me.role === 'admin') return await settingsView();
-        if (route === 'reviews' && me.role === 'admin') return await reviewsAdmin();
         if (route === 'staff') return staffList(arg ? { status: arg, q: '' } : staffList.filter);
         return await dashView();
       }
@@ -518,6 +562,7 @@
   (async () => {
     try { me = (await api('GET', '/api/me')).user; } catch { me = null; }
     try { await boot(); } catch {}
+    if (me && /^\/(login|signup)/.test(location.pathname)) history.replaceState(null, '', '/portal' + location.hash);
     render();
   })();
 })();

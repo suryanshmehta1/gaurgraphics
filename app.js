@@ -199,6 +199,34 @@ app.post('/api/auth/login', limit('login', 10, 10 * 60e3), async (req, res) => {
   setSession(res, user);
   res.json({ user: publicUser(user) });
 });
+/* ---------- forgot password: the owner sends a one-time link to the registered number ---------- */
+const hashToken = (t) => crypto.createHash('sha256').update(String(t)).digest('hex');
+app.post('/api/auth/forgot', limit('forgot', 5, 3600e3), async (req, res) => {
+  const id = clean(req.body.id, 80).toLowerCase(), phone = normPhone(id);
+  const user = db.users.find((u) => u.active && u.role !== 'admin' && (u.email === id || (phone && u.phone === phone)));
+  if (user) { user.resetAsked = Date.now(); await save(); }
+  res.json({ ok: true }); // same answer either way, so nobody can check who has an account
+});
+app.get('/api/resets', auth, needRole('admin'), async (req, res) => res.json({
+  resets: db.users.filter((u) => u.active && u.resetAsked > Date.now() - 7 * 86400e3).map((u) => ({ ...publicUser(u), asked: u.resetAsked }))
+}));
+app.post('/api/resets/:id', auth, needRole('admin'), async (req, res) => {
+  const u = db.users.find((x) => x.id === req.params.id && x.active && x.role !== 'admin');
+  if (!u) return res.status(404).json({ error: 'Account not found.' });
+  const token = crypto.randomBytes(32).toString('hex');
+  u.reset = { hash: hashToken(token), expires: Date.now() + 30 * 60e3 };
+  await save(); res.json({ token });
+});
+app.post('/api/auth/reset', limit('reset', 10, 3600e3), async (req, res) => {
+  const hash = hashToken(req.body.token), pw = String(req.body.password || '');
+  const u = db.users.find((x) => x.active && x.reset && x.reset.hash === hash && x.reset.expires > Date.now());
+  if (!u) return res.status(400).json({ error: 'This link has expired or was already used. Ask for a new one.' });
+  if (pw.length < 8 || pw.length > 200) return res.status(400).json({ error: 'Use at least 8 characters.' });
+  u.pw = hashPw(pw); u.tv = (u.tv || 0) + 1; u.lockedUntil = 0;
+  delete u.reset; delete u.resetAsked;
+  await save(); res.json({ ok: true });
+});
+
 app.post('/api/auth/logout', async (req, res) => { res.set('Set-Cookie', 'gg_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0'); res.json({ ok: true }); });
 app.get('/api/me', auth, async (req, res) => res.json({ user: publicUser(req.user) }));
 
