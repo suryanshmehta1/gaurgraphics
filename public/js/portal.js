@@ -47,31 +47,38 @@
     nav.replaceChildren();
     if (!me) return;
     const add = (label, hash) => nav.append(h('a', { href: hash }, label));
-    if (isStaff()) { add('Dashboard', '#dash'); add('Orders', '#staff'); if (me.role === 'admin') { add('Team', '#team'); add('Settings', '#settings'); } }
-    else { add('My orders', '#orders'); add('New order', '#new'); }
+    if (isStaff()) { add('Dashboard', '#dash'); add('Orders', '#staff'); if (me.role === 'admin') { add('Reviews', '#reviews'); add('Team', '#team'); add('Settings', '#settings'); } }
+    else { add('My orders', '#orders'); add('New order', '#new'); add('Write a review', '#review'); }
     nav.append(h('button', { class: 'btn small ghost', onclick: async () => { await api('POST', '/api/auth/logout'); me = null; location.hash = ''; render(); } }, 'Log out'));
   }
 
   /* ---------- auth ---------- */
   function authView(mode = 'login') {
+    const signup = mode === 'signup';
     const err = h('p', { class: 'err', role: 'alert' });
     const f = (label, name, type = 'text', extra = {}) => [h('label', { for: name }, label), h('input', { id: name, name, type, ...extra })];
+    const showPw = h('input', { type: 'checkbox', onchange: (e) => form.querySelectorAll('[data-pw]').forEach((i) => (i.type = e.target.checked ? 'text' : 'password')) });
+    const pw = (label, name, auto, extra = {}) => f(label, name, 'password', { autocomplete: auto, 'data-pw': true, ...extra });
     const form = h('form', { novalidate: true, onsubmit: async (e) => {
       e.preventDefault(); err.textContent = '';
       const d = Object.fromEntries(new FormData(form));
+      if (signup && d.password !== d.confirm) { err.textContent = 'The two passwords do not match.'; return; }
       try {
-        const r = mode === 'login' ? await api('POST', '/api/auth/login', { id: d.id, password: d.password }) : await api('POST', '/api/auth/register', d);
-        me = r.user; await boot(); go(isStaff() ? '#dash' : (location.hash.startsWith('#new') ? location.hash : '#orders'));
+        const r = signup ? await api('POST', '/api/auth/register', { name: d.name, phone: d.phone, email: d.email, password: d.password }) : await api('POST', '/api/auth/login', { id: d.id, password: d.password });
+        me = r.user; await boot();
+        const want = location.hash;
+        go(isStaff() ? '#dash' : /^#(new|review|order)/.test(want) ? want : '#orders');
       } catch (x) { err.textContent = x.message; }
     } },
-      mode === 'login' ? [f('Phone or email', 'id', 'text', { autocomplete: 'username', required: true }), f('Password', 'password', 'password', { autocomplete: 'current-password', required: true })]
-        : [f('Your name', 'name', 'text', { autocomplete: 'name' }), f('Mobile number', 'phone', 'tel', { autocomplete: 'tel', inputmode: 'numeric', placeholder: '10 digits' }), f('Email (optional)', 'email', 'email', { autocomplete: 'email' }), f('Password', 'password', 'password', { autocomplete: 'new-password', placeholder: 'At least 8 characters' })],
-      err, h('button', { class: 'btn', type: 'submit', style: false }, mode === 'login' ? 'Log in' : 'Create account'));
-    const tab = (m, label) => h('button', { type: 'button', 'aria-pressed': String(mode === m), onclick: () => authView(m) }, label);
+      signup ? [f('Full name', 'name', 'text', { autocomplete: 'name' }), f('Mobile number', 'phone', 'tel', { autocomplete: 'tel', inputmode: 'numeric', placeholder: '10 digits' }), f('Email (optional)', 'email', 'email', { autocomplete: 'email' }), pw('Password', 'password', 'new-password', { placeholder: 'At least 8 characters' }), pw('Confirm password', 'confirm', 'new-password')]
+        : [f('Phone or email', 'id', 'text', { autocomplete: 'username' }), pw('Password', 'password', 'current-password')],
+      h('label', { class: 'check' }, showPw, 'Show password'),
+      err, h('button', { class: 'btn wide', type: 'submit' }, signup ? 'Sign up' : 'Log in'));
     app.replaceChildren(h('div', { class: 'auth' },
-      h('h1', {}, mode === 'login' ? 'Log in' : 'Create account'),
-      h('p', { class: 'muted' }, 'Place orders, pay the advance and see when your job will be ready. Staff log in here too.'),
-      h('div', { class: 'tabs', role: 'group' }, tab('login', 'Log in'), tab('register', 'New customer')), form));
+      h('h1', {}, signup ? 'Create your account' : 'Welcome back'),
+      h('p', { class: 'muted' }, signup ? 'Order online, upload your files and track when your job will be ready.' : 'Log in to see your orders.'),
+      form,
+      h('p', { class: 'switch' }, signup ? 'Already have an account? ' : 'New here? ', h('a', { href: signup ? '#login' : '#signup' }, signup ? 'Log in' : 'Sign up'))));
   }
 
   /* ---------- order data ---------- */
@@ -114,23 +121,106 @@
     const sel = h('select', { id: 'service', required: true },
       h('option', { value: '' }, 'Choose a service'),
       ['design', 'print'].map((g) => h('optgroup', { label: g === 'design' ? 'Design' : 'Printing' }, services.filter((s) => s.group === g).map((s) => h('option', { value: s.slug, selected: s.slug === slug }, s.name)))));
-    const advNote = h('p', { class: 'hint', id: 'advnote' });
-    const upd = () => { const s = services.find((x) => x.slug === sel.value); advNote.textContent = s ? `Advance to pay now: ${inr(s.advance)}. Work starts after it is confirmed.` : ''; };
+    const advNote = h('p', { class: 'hint' });
+    const radio = (value, label) => h('label', { class: 'check' }, h('input', { type: 'radio', name: 'design', value, onchange: () => upd() }), label);
+    const designBox = h('fieldset', {}, h('legend', {}, 'Do you need a design made?'), radio('needed', 'Yes, design it for me'), radio('ready', 'No, I have a file to print'));
+    const fileLabel = h('label', { for: 'files' });
+    const fileInput = h('input', { id: 'files', type: 'file', multiple: true, accept: '.jpg,.jpeg,.png,.webp,.heic,.pdf,.cdr,.psd,.ai' });
+    const fileHint = h('p', { class: 'hint' });
+    const detailsLabel = h('label', { for: 'details' });
+    const details = h('textarea', { id: 'details', maxlength: '1500' });
+    const fileBox = h('div', {}, fileLabel, fileInput, fileHint);
+    const picked = () => services.find((x) => x.slug === sel.value);
+    const design = () => designBox.querySelector('input:checked')?.value || '';
+    function upd() {
+      const s = picked(), photo = s?.upload === 'photo', ready = design() === 'ready';
+      advNote.textContent = s ? `Advance to pay now: ${inr(s.advance)}. Work starts after it is confirmed.` : '';
+      designBox.hidden = !s || s.group !== 'print' || photo;
+      // print jobs: the upload appears only after the client answers "No"
+      fileBox.hidden = !designBox.hidden && !ready;
+      fileLabel.textContent = photo ? 'Upload your photo' : !designBox.hidden && ready ? 'Upload what to print' : 'Photos or reference files (optional)';
+      fileHint.textContent = 'JPG, PNG, PDF, CDR, PSD or AI. Up to 5 files, 25 MB each.';
+      detailsLabel.textContent = photo || (!designBox.hidden && ready) ? 'Notes (size, finish, anything else)' : 'What do you need?';
+      details.placeholder = photo ? 'Frame size and style, e.g. 12x18 inch, black' : 'Size, text to print, colours, paper type';
+    }
     sel.addEventListener('change', upd);
     const err = h('p', { class: 'err', role: 'alert' });
+    const submit = h('button', { class: 'btn', type: 'submit' }, 'Place order');
     const today = new Date().toISOString().slice(0, 10);
+    const uploaded = new Map(); // keeps finished uploads if the order needs a retry
+    async function upload(file) {
+      if (uploaded.has(file)) return uploaded.get(file);
+      const u = await api('POST', '/api/uploads', { name: file.name, size: file.size });
+      const res = await fetch(u.url, { method: 'PUT', headers: { 'Content-Type': u.type }, body: file });
+      if (!res.ok) throw new Error(`Could not upload ${file.name}. Check your connection and try again.`);
+      uploaded.set(file, u.token);
+      return u.token;
+    }
     const form = h('form', { novalidate: true, onsubmit: async (e) => {
       e.preventDefault(); err.textContent = '';
-      try { const r = await api('POST', '/api/orders', { service: sel.value, quantity: $('#qty').value, neededBy: $('#need').value, details: $('#details').value }); await loadOrders(); toast('Order placed. Now pay the advance.'); go('#order/' + r.order.id); }
-      catch (x) { err.textContent = x.message; }
+      const list = fileBox.hidden ? [] : [...fileInput.files];
+      if (!picked()) { err.textContent = 'Choose a service.'; return; }
+      if (!designBox.hidden && !design()) { err.textContent = 'Choose whether you need a design made.'; return; }
+      if (!designBox.hidden && design() === 'ready' && !list.length) { err.textContent = 'Upload the file you want printed.'; return; }
+      if (list.length > 5) { err.textContent = 'Attach up to 5 files.'; return; }
+      if (picked().upload === 'photo' && !list.length) { err.textContent = 'Upload the photo you want framed.'; return; }
+      submit.disabled = true;
+      try {
+        const tokens = [];
+        for (const [i, file] of list.entries()) { submit.textContent = `Uploading ${i + 1} of ${list.length}…`; tokens.push(await upload(file)); }
+        submit.textContent = 'Placing order…';
+        const r = await api('POST', '/api/orders', { service: sel.value, quantity: $('#qty').value, neededBy: $('#need').value, details: details.value, design: design(), files: tokens });
+        await loadOrders(); toast('Order placed. Now pay the advance.'); go('#order/' + r.order.id);
+      } catch (x) { err.textContent = x.message; submit.disabled = false; submit.textContent = 'Place order'; }
     } },
-      h('label', { for: 'service' }, 'Service'), sel, advNote,
-      h('div', { class: 'grid2' }, h('div', {}, h('label', { for: 'qty' }, 'Quantity'), h('input', { id: 'qty', placeholder: 'e.g. 500 cards, 1 banner 6x3 ft' })),
+      h('label', { for: 'service' }, 'Service'), sel, advNote, designBox, fileBox,
+      h('div', { class: 'grid2' }, h('div', {}, h('label', { for: 'qty' }, 'Quantity'), h('input', { id: 'qty', placeholder: 'e.g. 500 cards, 1 frame' })),
         h('div', {}, h('label', { for: 'need' }, 'Needed by (optional)'), h('input', { id: 'need', type: 'date', min: today }))),
-      h('label', { for: 'details' }, 'What do you need?'), h('textarea', { id: 'details', placeholder: 'Size, text to print, colours, paper type. If you already have a design, say so and share it on WhatsApp after ordering.', maxlength: '1500' }),
-      err, h('p', { class: 'row' }, h('button', { class: 'btn', type: 'submit' }, 'Place order and pay advance'), h('a', { class: 'btn ghost', href: '#orders' }, 'Cancel')));
+      detailsLabel, details,
+      err, h('p', { class: 'row' }, submit, h('a', { class: 'btn ghost', href: '#orders' }, 'Cancel')));
     app.replaceChildren(h('h1', {}, 'New order'), h('p', { class: 'muted' }, 'You will pay the advance on the next screen.'), h('div', { class: 'panel' }, form));
     upd();
+  }
+
+  /* ---------- client review ---------- */
+  async function reviewView() {
+    const d = await api('GET', '/api/testimonials/mine');
+    const title = h('h1', {}, 'Write a review');
+    if (!d.canPost) { app.replaceChildren(title, h('div', { class: 'panel' }, h('p', {}, 'You can write a review after you have collected an order.'), h('p', {}, h('a', { class: 'btn', href: '#orders' }, 'My orders')))); return; }
+    const text = h('textarea', { id: 'rtext', maxlength: '600' }, d.testimonial?.text || '');
+    const err = h('p', { class: 'err', role: 'alert' });
+    // shown to every reviewer, whatever rating they gave
+    const google = (url) => url ? h('div', { class: 'panel' }, h('h2', {}, 'Post it on Google too'), h('p', {}, 'Google only accepts reviews from your own account. Copy your text, then paste it on Google and choose your stars.'),
+      h('p', { class: 'row' }, h('button', { class: 'btn ghost', type: 'button', onclick: async () => { try { await navigator.clipboard.writeText(text.value); toast('Copied.'); } catch { text.select(); toast('Select and copy your text.', true); } } }, 'Copy my review'),
+        h('a', { class: 'btn', href: url, target: '_blank', rel: 'noopener' }, 'Open Google review'))) : null;
+    const stars = h('fieldset', {}, h('legend', {}, 'Your rating'), h('div', { class: 'rate' }, [1, 2, 3, 4, 5].map((n) => h('label', {}, h('input', { type: 'radio', name: 'rating', value: String(n), checked: d.testimonial?.rating === n }), n + ' ★'))));
+    const after = h('div', {}, d.testimonial ? google(d.reviewUrl) : null);
+    const form = h('form', { novalidate: true, onsubmit: async (e) => {
+      e.preventDefault(); err.textContent = '';
+      try {
+        const r = await api('POST', '/api/testimonials', { rating: Number(stars.querySelector('input:checked')?.value), text: text.value });
+        toast('Thank you. It will appear on the website after the shop approves it.');
+        after.replaceChildren(google(r.reviewUrl) || '');
+      } catch (x) { err.textContent = x.message; }
+    } }, stars, h('label', { for: 'rtext' }, 'Your experience'), text, h('p', { class: 'hint' }, 'Your first name, service and review are shown on the website.'), err, h('p', {}, h('button', { class: 'btn', type: 'submit' }, d.testimonial ? 'Update review' : 'Post review')));
+    app.replaceChildren(title, h('div', { class: 'panel' }, form), after);
+  }
+
+  /* ---------- admin: reviews ---------- */
+  async function reviewsAdmin() {
+    const { testimonials } = await api('GET', '/api/admin/testimonials');
+    app.replaceChildren(h('h1', {}, 'Reviews'), h('p', { class: 'muted' }, 'Approved reviews appear on the home page.'),
+      ...(testimonials.length ? testimonials.map((t) => h('div', { class: 'panel' }, h('h2', {}, `${t.name}, ${t.rating} of 5`), h('p', { class: 'muted' }, t.serviceName + ' · ' + fmtShort(t.created)), h('p', {}, t.text),
+        h('p', {}, h('button', { class: t.approved ? 'btn small ghost' : 'btn small', type: 'button', onclick: async () => { try { await api('PATCH', '/api/admin/testimonials/' + t.id, { approved: !t.approved }); render(); } catch (x) { toast(x.message, true); } } }, t.approved ? 'Hide from website' : 'Approve'))))
+        : [h('div', { class: 'panel' }, h('p', { class: 'muted' }, 'No reviews yet.'))]));
+  }
+
+  /* ---------- order files ---------- */
+  function filesBlock(o) {
+    if (!o.files.length) return null;
+    return h('div', {}, h('p', { class: 'muted' }, 'Files'), h('p', { class: 'row' }, o.files.map((f, i) => h('button', { class: 'btn small ghost', type: 'button', onclick: async () => {
+      try { const r = await api('GET', `/api/orders/${o.id}/files/${i}`); const a = h('a', { href: r.url, download: r.name }); document.body.append(a); a.click(); a.remove(); } catch (x) { toast(x.message, true); }
+    } }, 'Download ' + f.name))));
   }
 
   /* ---------- order detail ---------- */
@@ -262,8 +352,8 @@
       h('div', { class: 'panel' }, etaBlock(o)),
       ...(staff ? staffPanel(o) : [paymentPanelClient(o)]),
       h('div', { class: 'panel' }, h('h2', {}, 'Job details'),
-        h('dl', { class: 'kv' }, h('dt', {}, 'Quantity'), h('dd', {}, o.quantity || 'Not given'), h('dt', {}, 'Needed by'), h('dd', {}, o.neededBy || 'Not given'), h('dt', {}, 'Details'), h('dd', {}, o.details)),
-        money(o)),
+        h('dl', { class: 'kv' }, h('dt', {}, 'Quantity'), h('dd', {}, o.quantity || 'Not given'), h('dt', {}, 'Needed by'), h('dd', {}, o.neededBy || 'Not given'), h('dt', {}, 'Design'), h('dd', {}, o.design === 'needed' ? 'Needs to be made' : o.design === 'ready' ? 'Client has a design' : 'Not applicable'), h('dt', {}, 'Details'), h('dd', {}, o.details || 'None')),
+        filesBlock(o), money(o)),
       h('div', { class: 'panel' }, h('h2', {}, 'History'), history(o)));
   }
 
@@ -369,13 +459,14 @@
       const f = (id, l, v, e) => field(id, l, v, e);
       const ph = f('sp', 'Phone', s.shop.phoneRaw, { placeholder: s.shop.defaults.phone }), wa = f('sw', 'WhatsApp number', s.shop.whatsappRaw, { placeholder: 'Same as phone' });
       const em = f('se', 'Email', s.shop.email === s.shop.defaults.email ? '' : s.shop.email, { placeholder: s.shop.defaults.email });
+      const rv = f('sr', 'Google review link', s.shop.reviewUrl, { placeholder: 'https://g.page/r/…/review' });
       const ad = f('sa', 'Address', s.shop.address === s.shop.defaults.address ? '' : s.shop.address, { placeholder: s.shop.defaults.address, maxlength: '160' });
       const ho = f('sh', 'Opening hours', s.shop.hours, { placeholder: 'e.g. Mon to Sat, 10 am to 8 pm', maxlength: '160' });
       const an = f('sn', 'Notice on the home page', s.shop.announcement, { placeholder: 'e.g. Wedding card orders open for the season', maxlength: '160' });
       body = [
         h('div', { class: 'panel' }, h('h2', {}, 'Shop details'), h('p', { class: 'muted' }, 'These appear in the contact section, the chat assistant and the call buttons. Leave a field empty to use the default shown in grey.'),
-          h('div', { class: 'grid2' }, ph.el, wa.el, em.el, ad.el, ho.el, an.el)),
-        err, h('p', {}, h('button', { class: 'btn', type: 'button', onclick: () => save({ shop: { phone: ph.i.value, whatsapp: wa.i.value, email: em.i.value, address: ad.i.value, hours: ho.i.value, announcement: an.i.value } }) }, 'Save shop details'))];
+          h('div', { class: 'grid2' }, ph.el, wa.el, em.el, ad.el, ho.el, an.el, rv.el)),
+        err, h('p', {}, h('button', { class: 'btn', type: 'button', onclick: () => save({ shop: { phone: ph.i.value, whatsapp: wa.i.value, email: em.i.value, address: ad.i.value, hours: ho.i.value, announcement: an.i.value, reviewUrl: rv.i.value } }) }, 'Save shop details'))];
     } else {
       body = [h('div', { class: 'panel' }, h('h2', {}, 'Signed in'), h('p', { class: 'muted' }, `${me.name}, ${me.email}`)), h('div', { class: 'panel' }, h('h2', {}, 'Change my password'), pwForm())];
     }
@@ -392,17 +483,19 @@
   /* ---------- router ---------- */
   async function render() {
     renderNav();
-    if (!me) return authView(location.hash.startsWith('#new') ? 'register' : 'login');
     const [route, arg] = location.hash.replace(/^#/, '').split('/');
+    if (!me) return authView(route === 'signup' || route === 'new' ? 'signup' : 'login');
     try {
       if (isStaff()) {
         if (route === 'order') return orderView(arg);
         if (route === 'team' && me.role === 'admin') return await teamView();
         if (route === 'settings' && me.role === 'admin') return await settingsView();
+        if (route === 'reviews' && me.role === 'admin') return await reviewsAdmin();
         if (route === 'staff') return staffList(arg ? { status: arg, q: '' } : staffList.filter);
         return await dashView();
       }
       if (route === 'new') return newOrder(arg);
+      if (route === 'review') return await reviewView();
       if (route === 'order') return orderView(arg);
       return clientList();
     } catch (e) { toast(e.message, true); }

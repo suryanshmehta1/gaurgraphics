@@ -4,6 +4,7 @@
 const serverless = require('serverless-http');
 const { app, configure } = require('../../app');
 const { supabaseStore } = require('../../store');
+const { supabaseFiles } = require('../../files');
 
 const { SESSION_SECRET: secret, SUPABASE_URL: url, SUPABASE_SECRET_KEY: key } = process.env;
 const problems = [];
@@ -15,6 +16,6 @@ if (problems.length) {
   console.error('Missing or invalid environment variables:', problems.join(', '));
   exports.handler = async () => ({ statusCode: 503, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' }, body: JSON.stringify({ error: 'The server is not set up yet. The site owner needs to finish the Netlify settings.' }) });
 } else {
-  configure({ store: supabaseStore({ url, key }), secret });
+  configure({ store: supabaseStore({ url, key }), files: supabaseFiles({ url, key }), secret });
   exports.handler = serverless(app);
 }

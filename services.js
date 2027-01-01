@@ -27,7 +27,7 @@ const services = [
   { slug: 'bill-book-printing', name: 'Bill book printing', group: 'print', advance: 400, blurb: 'Numbered bill, invoice and receipt books, with carbon or duplicate copies.', kw: ['bill book printing Jodhpur', 'invoice book printing', 'receipt book printing'] },
   { slug: 'label-printing', name: 'Label printing', group: 'print', advance: 250, blurb: 'Roll and sheet labels in bulk, in any shape.', kw: ['label printing Jodhpur', 'sticker printing Jodhpur'] },
   { slug: 'customized-gifts', name: 'Customised gifts', group: 'print', advance: 300, blurb: 'Mugs, keychains, cushions and more, printed with a name, photo or logo.', kw: ['customized gifts Jodhpur', 'personalised gifts Jodhpur', 'photo gift printing'] },
-  { slug: 'photo-frame', name: 'Photo frames', group: 'print', advance: 250, blurb: 'Framed photos and portraits, finished and ready to hang.', kw: ['photo frame Jodhpur', 'photo framing near me'] },
+  { slug: 'photo-frame', name: 'Photo frames', group: 'print', upload: 'photo', advance: 250, blurb: 'Framed photos and portraits, finished and ready to hang.', kw: ['photo frame Jodhpur', 'photo framing near me'] },
   { slug: 'banner-printing', name: 'Banner printing', group: 'print', advance: 500, blurb: 'Event, shop and festival banners, printed and finished with eyelets.', kw: ['banner printing Jodhpur', 'banner printing near me'] }
 ];
 
