@@ -5,18 +5,18 @@ const QRCode = require('qrcode');
 const { services, shop } = require('./services');
 
 const { emptyDb } = require('./store');
-const { MAX_BYTES, TYPES } = require('./files');
 
 /* ---------- configuration + storage (set by server.js locally, or by the Netlify function) ---------- */
-let store, files, SECRET, db, version;
-function configure(opts) { store = opts.store; files = opts.files; SECRET = opts.secret; }
+let store, SECRET, db, version;
+function configure(opts) { store = opts.store; SECRET = opts.secret; }
 
 async function loadDb() {
   const r = await store.load();
   db = r.db; version = r.version;
-  db.users = db.users || []; db.orders = db.orders || []; db.testimonials = db.testimonials || [];
+  db.users = db.users || []; db.orders = db.orders || [];
   db.settings = db.settings || emptyDb().settings;
   db.settings.advance = db.settings.advance || {};
+  db.testimonials = db.testimonials || [];
   if (!db.users.some((u) => u.role === 'admin')) await seedAdmin();
 }
 async function save() { version = await store.save(db, version); }
@@ -75,7 +75,7 @@ const shopInfo = () => {
     name: shop.name, owner: shop.owner,
     phone: s.phone ? s.phone.replace(/[\s-]/g, '') : shop.phone, phoneDisplay: s.phone || shop.phoneDisplay,
     whatsapp: (s.whatsapp || s.phone || shop.phone).replace(/[\s-]/g, ''),
-    email: s.email || shop.email, address: s.address || shop.address, reviewUrl: s.reviewUrl || '', hours: s.hours || '', announcement: s.announcement || ''
+    email: s.email || shop.email, address: s.address || shop.address, hours: s.hours || '', announcement: s.announcement || ''
   };
 };
 const payOptions = () => ({ upi: db.settings.acceptUpi !== false && !!db.settings.upiId, cash: db.settings.acceptCash !== false });
@@ -100,7 +100,7 @@ app.set('trust proxy', 1);
 
 app.use((req, res, next) => {
   res.set({
-    'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'",
+    'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://*.supabase.co; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'",
     'X-Content-Type-Options': 'nosniff',
     'Referrer-Policy': 'strict-origin-when-cross-origin',
     'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
@@ -158,10 +158,9 @@ const publicUser = (u) => ({ id: u.id, role: u.role, name: u.name, email: u.emai
 function view(o, user) {
   const out = {
     id: o.id, service: o.service, serviceName: o.serviceName, quantity: o.quantity, details: o.details,
-    neededBy: o.neededBy, status: o.status, eta: o.eta, etaNote: o.etaNote, total: o.total,
+    neededBy: o.neededBy, status: o.status, designNeeded: o.designNeeded, files: (o.files || []).map((x) => x.name), eta: o.eta, etaNote: o.etaNote, total: o.total,
     advance: o.advance, payment: { status: o.payment.status, method: o.payment.method, paidAt: o.payment.paidAt },
-    balancePaid: o.balancePaid, created: o.created, history: o.history,
-    design: o.design || '', files: (o.files || []).map((x) => ({ name: x.name, size: x.size }))
+    balancePaid: o.balancePaid, created: o.created, history: o.history
   };
   if (isStaff(user)) {
     out.client = { id: o.clientId, name: o.clientName, phone: o.clientPhone };
@@ -213,18 +212,27 @@ app.post('/api/me/password', auth, limit('pw', 6, 3600e3), async (req, res) => {
 });
 
 /* ---------- public data ---------- */
-app.get('/api/services', async (req, res) => res.json({ services: services.map((s) => ({ slug: s.slug, name: s.name, group: s.group, upload: s.upload || '', advance: advanceFor(s.slug) })), shop: shopInfo(), acceptingOrders: db.settings.acceptingOrders !== false, pauseMessage: db.settings.pauseMessage || '', pay: payOptions() }));
+app.get('/api/services', async (req, res) => res.json({ services: services.map((s) => ({ slug: s.slug, name: s.name, group: s.group, advance: advanceFor(s.slug) })), shop: shopInfo(), acceptingOrders: db.settings.acceptingOrders !== false, pauseMessage: db.settings.pauseMessage || '', pay: payOptions() }));
 app.get('/api/shop', async (req, res) => res.json({ shop: shopInfo(), acceptingOrders: db.settings.acceptingOrders !== false, pauseMessage: db.settings.pauseMessage || '', pay: payOptions() }));
 
-/* ---------- order file uploads ---------- */
+/* ---------- customer files ---------- */
+const FILE_TYPES = /\.(jpe?g|png|webp|heic|pdf|cdr|ai|psd|eps|svg|tiff?|zip)$/i;
+const MAX_FILE = 50 * 1024 * 1024;
 app.post('/api/uploads', auth, needRole('client'), limit('upload', 40, 3600e3), async (req, res) => {
   const name = clean(req.body.name, 100), size = Number(req.body.size);
-  const ext = (name.split('.').pop() || '').toLowerCase();
-  if (!Object.hasOwn(TYPES, ext)) return res.status(400).json({ error: 'Upload a JPG, PNG, WEBP, HEIC, PDF, CDR, PSD or AI file.' });
-  if (!Number.isInteger(size) || size < 1 || size > MAX_BYTES) return res.status(400).json({ error: 'Each file must be 25 MB or smaller. Send bigger files on WhatsApp.' });
-  const file = `${req.user.id}/${uid()}.${ext}`;
-  const url = await files.uploadUrl(file);
-  res.json({ url, type: TYPES[ext], token: sign({ uid: req.user.id, file, name, size, exp: Date.now() + 2 * 3600e3 }) });
+  if (!FILE_TYPES.test(name)) return res.status(400).json({ error: 'Upload an image, PDF, CDR, AI, PSD, EPS, SVG, TIFF or ZIP file.' });
+  if (!(size > 0 && size <= MAX_FILE)) return res.status(400).json({ error: 'Each file must be 50 MB or smaller. Send bigger files on WhatsApp.' });
+  const key = `${req.user.id}/${uid()}${name.match(FILE_TYPES)[0].toLowerCase()}`;
+  res.json({ key, url: store.uploadUrl ? await store.uploadUrl(key) : '/api/uploads/' + key });
+});
+// local / VPS server only: the browser sends the file here
+app.put('/api/uploads/:owner/:file', auth, needRole('client'), express.raw({ type: () => true, limit: MAX_FILE }), async (req, res) => {
+  const { owner, file } = req.params;
+  if (!store.filesDir || owner !== req.user.id || !/^[a-f0-9]{16}\.[a-z]{2,4}$/.test(file)) return res.status(404).json({ error: 'Not found.' });
+  const fs = require('fs'), path = require('path');
+  fs.mkdirSync(path.join(store.filesDir, owner), { recursive: true });
+  fs.writeFileSync(path.join(store.filesDir, owner, file), req.body, { flag: 'wx' });
+  res.json({ ok: true });
 });
 
 /* ---------- orders ---------- */
@@ -233,29 +241,21 @@ app.post('/api/orders', auth, needRole('client'), limit('order', 20, 3600e3), as
   const svc = services.find((s) => s.slug === req.body.service);
   if (!svc) return res.status(400).json({ error: 'Choose a service.' });
   const quantity = clean(req.body.quantity, 40);
-  const details = clean(req.body.details, 1500);
-  const tokens = Array.isArray(req.body.files) ? req.body.files : [];
-  if (tokens.length > 5) return res.status(400).json({ error: 'Attach up to 5 files.' });
-  const attached = [];
-  for (const t of tokens) {
-    const p = verify(String(t));
-    if (!p || p.uid !== req.user.id || !p.file || !(await files.exists(p.file))) return res.status(400).json({ error: 'A file did not finish uploading. Choose it again.' });
-    attached.push({ file: p.file, name: p.name, size: p.size });
-  }
-  const photoOnly = svc.upload === 'photo';
-  if (photoOnly && !attached.length) return res.status(400).json({ error: 'Upload the photo you want framed.' });
-  let design = '';
-  if (svc.group === 'print' && !photoOnly) {
-    design = req.body.design;
-    if (!['needed', 'ready'].includes(design)) return res.status(400).json({ error: 'Choose whether you need a design made.' });
-  }
-  if (design === 'ready' && !attached.length) return res.status(400).json({ error: 'Upload the file you want printed.' });
-  if (!photoOnly && details.length < 5 && !(design === 'ready' && attached.length)) return res.status(400).json({ error: 'Describe what you need (size, text, colours, quantity).' });
+  let details = clean(req.body.details, 1500);
+  const mine = new RegExp(`^${req.user.id}/[a-f0-9]{16}\\.[a-z]{2,4}$`);
+  const files = (Array.isArray(req.body.files) ? req.body.files : []).slice(0, 5)
+    .filter((x) => x && mine.test(x.key)).map((x) => ({ key: x.key, name: clean(x.name, 100) || 'file' }));
+  const needsDesignChoice = svc.group === 'print' && svc.slug !== 'photo-frame';
+  if (needsDesignChoice && typeof req.body.designNeeded !== 'boolean') return res.status(400).json({ error: 'Tell us if you need us to make the design.' });
+  const designNeeded = needsDesignChoice ? req.body.designNeeded : svc.group === 'design';
+  if (!files.length && (svc.slug === 'photo-frame' || (needsDesignChoice && !designNeeded))) return res.status(400).json({ error: svc.slug === 'photo-frame' ? 'Upload the photo to be framed.' : 'Upload your design so we can print it.' });
+  if (files.length && details.length < 5) details = (details + ' (see attached files)').trim();
+  if (details.length < 5) return res.status(400).json({ error: 'Describe what you need (size, text, colours, quantity).' });
   let neededBy = '';
   if (req.body.neededBy) { const d = new Date(req.body.neededBy); if (!isNaN(d)) neededBy = d.toISOString().slice(0, 10); }
   const o = {
     id: orderId(), clientId: req.user.id, clientName: req.user.name, clientPhone: req.user.phone,
-    service: svc.slug, serviceName: svc.name, quantity, details, neededBy, design, files: attached,
+    service: svc.slug, serviceName: svc.name, quantity, details, neededBy, files, designNeeded,
     status: 'awaiting_advance', eta: null, etaNote: '', total: null, staffNote: '',
     advance: advanceFor(svc.slug), balancePaid: false,
     payment: { status: 'unpaid', method: null, utr: '', cashCode: '', attempts: 0, paidAt: null },
@@ -278,9 +278,10 @@ function getOrder(req, res) {
 }
 app.get('/api/orders/:id/files/:n', auth, async (req, res) => {
   const o = getOrder(req, res); if (!o) return;
-  const f = (o.files || [])[Number(req.params.n)];
-  if (!f) return res.status(404).json({ error: 'File not found.' });
-  res.json({ url: await files.downloadUrl(f.file, f.name), name: f.name });
+  const x = (o.files || [])[Number(req.params.n)];
+  if (!x) return res.status(404).json({ error: 'File not found.' });
+  if (store.downloadUrl) return res.redirect(await store.downloadUrl(x.key, x.name));
+  res.download(require('path').join(store.filesDir, x.key), x.name);
 });
 const markPaid = (o, method, by) => {
   o.payment.status = 'paid'; o.payment.method = method; o.payment.paidAt = Date.now(); o.payment.cashCode = '';
@@ -359,7 +360,7 @@ app.patch('/api/orders/:id', auth, needRole('staff', 'admin'), async (req, res) 
     else { const d = new Date(b.eta); if (isNaN(d)) return res.status(400).json({ error: 'Bad date.' }); o.eta = d.toISOString(); log(o, 'Expected ready time updated.', req.user.name); }
   }
   if (b.quantity !== undefined) { const q = clean(b.quantity, 40); if (q !== o.quantity) { o.quantity = q; log(o, 'Quantity updated.', req.user.name); } }
-  if (b.details !== undefined) { const d = clean(b.details, 1500); if (d.length < 5 && !(o.files || []).length) return res.status(400).json({ error: 'Job details are too short.' }); if (d !== o.details) { o.details = d; log(o, 'Job details updated.', req.user.name); } }
+  if (b.details !== undefined) { const d = clean(b.details, 1500); if (d.length < 5) return res.status(400).json({ error: 'Job details are too short.' }); if (d !== o.details) { o.details = d; log(o, 'Job details updated.', req.user.name); } }
   if (b.cancelReason !== undefined && o.status === 'cancelled') { const r = clean(b.cancelReason, 200); if (r) log(o, 'Cancelled: ' + r, req.user.name); }
   if (b.etaNote !== undefined) o.etaNote = clean(b.etaNote, 200);
   if (b.staffNote !== undefined) o.staffNote = clean(b.staffNote, 500);
@@ -372,33 +373,32 @@ app.patch('/api/orders/:id', auth, needRole('staff', 'admin'), async (req, res) 
   await save(); res.json({ order: view(o, req.user) });
 });
 
-/* ---------- testimonials ---------- */
-// Only clients with a collected order can write one, so every review on the site is from a real customer.
+/* ---------- testimonials: only customers with a collected order can write one ---------- */
+const reviewUrl = () => (db.settings.shop || {}).reviewUrl || '';
 app.get('/api/testimonials', async (req, res) => res.json({
-  reviewUrl: shopInfo().reviewUrl,
-  testimonials: db.testimonials.filter((t) => t.approved).slice(0, 12).map((t) => ({ name: t.name.split(' ')[0], service: t.serviceName, rating: t.rating, text: t.text, date: t.created }))
+  testimonials: db.testimonials.filter((t) => !t.hidden).slice(0, 12).map(({ name, rating, text, service, created }) => ({ name, rating, text, service, created }))
 }));
-const completedOrder = (u) => db.orders.find((o) => o.clientId === u.id && o.status === 'completed');
 app.get('/api/testimonials/mine', auth, needRole('client'), async (req, res) => {
-  const t = db.testimonials.find((x) => x.clientId === req.user.id);
-  res.json({ canPost: !!completedOrder(req.user), reviewUrl: shopInfo().reviewUrl, testimonial: t ? { rating: t.rating, text: t.text, approved: t.approved } : null });
+  const t = db.testimonials.find((x) => x.userId === req.user.id);
+  res.json({ eligible: db.orders.some((o) => o.clientId === req.user.id && o.status === 'completed'), mine: t ? { rating: t.rating, text: t.text } : null, googleUrl: reviewUrl() });
 });
-app.post('/api/testimonials', auth, needRole('client'), limit('review', 6, 3600e3), async (req, res) => {
-  const o = completedOrder(req.user);
-  if (!o) return res.status(403).json({ error: 'You can write a review after you have collected an order.' });
-  const rating = Number(req.body.rating), text = clean(req.body.text, 600);
-  if (!Number.isInteger(rating) || rating < 1 || rating > 5) return res.status(400).json({ error: 'Choose a star rating.' });
+app.post('/api/testimonials', auth, needRole('client'), limit('review', 5, 3600e3), async (req, res) => {
+  const order = db.orders.find((o) => o.clientId === req.user.id && o.status === 'completed');
+  if (!order) return res.status(403).json({ error: 'You can write a review after you collect an order.' });
+  const rating = Number(req.body.rating), text = clean(req.body.text, 500);
+  if (!Number.isInteger(rating) || rating < 1 || rating > 5) return res.status(400).json({ error: 'Choose a rating.' });
   if (text.length < 10) return res.status(400).json({ error: 'Write at least a short sentence.' });
-  db.testimonials = db.testimonials.filter((x) => x.clientId !== req.user.id);
-  db.testimonials.unshift({ id: uid(), clientId: req.user.id, name: req.user.name, serviceName: o.serviceName, rating, text, approved: false, created: Date.now() });
-  await save();
-  res.json({ ok: true, reviewUrl: shopInfo().reviewUrl });
+  const [first, ...rest] = req.user.name.split(/\s+/);
+  const old = db.testimonials.find((x) => x.userId === req.user.id);
+  db.testimonials = db.testimonials.filter((x) => x.userId !== req.user.id);
+  db.testimonials.unshift({ id: uid(), userId: req.user.id, name: rest.length ? `${first} ${rest[rest.length - 1][0]}.` : first, rating, text, service: order.serviceName, created: Date.now(), hidden: !!(old && old.hidden) });
+  await save(); res.json({ ok: true, googleUrl: reviewUrl() });
 });
-app.get('/api/admin/testimonials', auth, needRole('admin'), async (req, res) => res.json({ testimonials: db.testimonials }));
-app.patch('/api/admin/testimonials/:id', auth, needRole('admin'), async (req, res) => {
+app.get('/api/testimonials/all', auth, needRole('admin'), async (req, res) => res.json({ testimonials: db.testimonials }));
+app.patch('/api/testimonials/:id', auth, needRole('admin'), async (req, res) => {
   const t = db.testimonials.find((x) => x.id === req.params.id);
   if (!t) return res.status(404).json({ error: 'Review not found.' });
-  t.approved = !!req.body.approved; await save(); res.json({ ok: true });
+  t.hidden = !!req.body.hidden; await save(); res.json({ ok: true });
 });
 
 /* ---------- admin ---------- */
@@ -423,7 +423,7 @@ app.get('/api/settings', auth, needRole('admin'), async (req, res) => res.json({
   upiId: db.settings.upiId, upiName: db.settings.upiName,
   acceptUpi: db.settings.acceptUpi !== false, acceptCash: db.settings.acceptCash !== false,
   acceptingOrders: db.settings.acceptingOrders !== false, pauseMessage: db.settings.pauseMessage || '',
-  shop: { ...shopInfo(), phone: undefined, phoneDisplay: undefined, phoneRaw: (db.settings.shop || {}).phone || '', whatsappRaw: (db.settings.shop || {}).whatsapp || '', defaults: { phone: shop.phoneDisplay, email: shop.email, address: shop.address } },
+  shop: { reviewUrl: reviewUrl(), ...shopInfo(), phone: undefined, phoneDisplay: undefined, phoneRaw: (db.settings.shop || {}).phone || '', whatsappRaw: (db.settings.shop || {}).whatsapp || '', defaults: { phone: shop.phoneDisplay, email: shop.email, address: shop.address } },
   advance: Object.fromEntries(services.map((s) => [s.slug, advanceFor(s.slug)])),
   leadDays: Object.fromEntries(services.map((s) => [s.slug, Number((db.settings.leadDays || {})[s.slug]) || 0])),
   services: services.map((s) => ({ slug: s.slug, name: s.name, group: s.group }))
@@ -458,11 +458,7 @@ app.put('/api/settings', auth, needRole('admin'), async (req, res) => {
     const sh = st.shop = st.shop || {}, i = b.shop;
     for (const k of ['phone', 'whatsapp']) if (i[k] !== undefined) { const v = clean(i[k], 20); if (v && !phoneOk(v)) return res.status(400).json({ error: `${k === 'phone' ? 'Phone' : 'WhatsApp'} number looks wrong.` }); sh[k] = v; }
     if (i.email !== undefined) { const v = clean(i.email, 80).toLowerCase(); if (v && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v)) return res.status(400).json({ error: 'Shop email looks wrong.' }); sh.email = v; }
-    if (i.reviewUrl !== undefined) {
-      const v = String(i.reviewUrl || '').trim().slice(0, 300);
-      if (v && !/^https:\/\/(g\.page|maps\.app\.goo\.gl|search\.google\.com|(www\.)?google\.(com|co\.in))\//.test(v)) return res.status(400).json({ error: 'Paste the review link from your Google Business Profile.' });
-      sh.reviewUrl = v;
-    }
+    if (i.reviewUrl !== undefined) { const v = clean(i.reviewUrl, 300); if (v && !/^https:\/\/(g\.page|search\.google\.com|maps\.app\.goo\.gl|(www\.)?google\.(com|co\.in))\//.test(v)) return res.status(400).json({ error: 'Paste the Google review link from your Business Profile.' }); sh.reviewUrl = v; }
     for (const k of ['address', 'hours', 'announcement']) if (i[k] !== undefined) sh[k] = clean(i[k], 160);
   }
   await save(); res.json({ ok: true });
@@ -519,21 +515,6 @@ app.get('/api/orders-export', auth, needRole('admin'), async (req, res) => {
   res.send('\ufeff' + [head, ...rows].map((r) => r.map(cell).join(',')).join('\r\n'));
 });
 
-/* ---------- local server only: file storage on disk ---------- */
-app.put('/api/uploads/local', auth, express.raw({ type: () => true, limit: MAX_BYTES }), (req, res, next) => {
-  const file = String(req.query.file || '');
-  if (!files.local || !file.startsWith(req.user.id + '/')) return next();
-  const fs = require('fs'), p = files.full(file);
-  fs.mkdirSync(require('path').dirname(p), { recursive: true });
-  fs.writeFileSync(p, req.body, { flag: 'wx' });
-  res.json({ ok: true });
-});
-app.get('/api/uploads/local', auth, (req, res, next) => {
-  const file = String(req.query.file || '');
-  if (!files.local || !(isStaff(req.user) || file.startsWith(req.user.id + '/'))) return next();
-  res.download(files.full(file));
-});
-
 /* ---------- error handling ---------- */
 app.use('/api', (req, res) => res.status(404).json({ error: 'Not found.' }));
 app.use((err, req, res, next) => {
@@ -558,6 +539,7 @@ function mountSite(siteUrl) {
   pages.get('/robots.txt', (req, res) => res.type('text/plain').send(site.robots()));
   pages.get('/', (req, res) => res.type('html').send(site.layout('index.html')));
   pages.get('/portal', (req, res) => res.type('html').send(site.layout('portal.html')));
+  pages.get(['/login', '/signup'], (req, res) => res.type('html').send(site.layout('portal.html')));
   pages.get('/brand', (req, res) => res.type('html').send(site.layout('brand.html')));
   pages.use('/vendor/gsap', stat(path.join(__dirname, 'node_modules/gsap/dist'), { maxAge: '30d' }));
   pages.use('/vendor/lenis', stat(path.join(__dirname, 'node_modules/lenis/dist'), { maxAge: '30d' }));

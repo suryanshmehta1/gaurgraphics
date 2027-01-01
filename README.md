@@ -1,5 +1,8 @@
 # New Gaur Graphics: website, chatbot and order portal
 
+**Customer file uploads:** run `supabase-storage.sql` once in the Supabase SQL editor.
+**Google reviews:** paste your review link in Settings > Shop details.
+
 ## Deploy on Netlify (free) with Supabase (free)
 Database: the Supabase project `gaur-graphics` is already created and set up (table locked down, owner account created).
 Netlify site: `demogg1` (https://demogg1.netlify.app). `SUPABASE_URL` and `SITE_URL` are already set there; you still add `SUPABASE_SECRET_KEY` and `SESSION_SECRET` yourself.
@@ -55,10 +58,3 @@ npm install
 2. Confirm shop hours and add them to the chatbot (`public/js/chatbot.js`, intent `hours`).
 3. Add real prices if you want the bot to quote them.
 4. Claim your Google Business Profile for "New Gaur Graphics, Jodhpur", submit `/sitemap.xml` in Google Search Console, and collect customer reviews. These matter more for local ranking than anything in the code.
-
-## Order files and reviews
-- Client files go to a private Supabase Storage bucket, `order-files`, created automatically on the first upload (25 MB per file, 5 per order). The free plan has limited storage, so delete old files from the Supabase dashboard now and then.
-- If your Supabase project URL changes, update `connect-src` in `netlify.toml`.
-- Reviews: clients with a collected order can post one. Approve it under Reviews in the admin panel.
-- Add your Google review link in Settings > Shop details to show the Google buttons.
-- The developer credit is the `DEVELOPER` line in `seo.js`.

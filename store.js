@@ -11,6 +11,7 @@ function fileStore(dir) {
   const file = path.join(dir, 'db.json');
   return {
     kind: 'file',
+    filesDir: path.join(dir, 'uploads'),
     reloadEachRequest: false,
     allowRandomAdmin: true,
     async load() { return { db: fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : emptyDb(), version: null }; },
@@ -31,8 +32,18 @@ function supabaseStore({ url, key, fetchImpl }) {
     if (!r.ok) { const e = new Error('Database error ' + r.status); e.code = 'DB'; throw e; }
     return r.json();
   }
+  const root = String(url).replace(/\/$/, '') + '/storage/v1';
+  const BUCKET = 'order-files';
+  async function storage(p, body) {
+    const r = await doFetch(root + '/object/' + p, { method: 'POST', headers: { ...headers }, body: JSON.stringify(body) });
+    if (!r.ok) { const e = new Error('File storage error ' + r.status); e.code = 'DB'; throw e; }
+    return r.json();
+  }
   return {
     kind: 'supabase', reloadEachRequest: true, allowRandomAdmin: false,
+    // Customer files go straight from the browser to a private bucket, using short-lived signed links.
+    async uploadUrl(key2) { return root + (await storage('upload/sign/' + BUCKET + '/' + key2, {})).url; },
+    async downloadUrl(key2, name) { return root + (await storage('sign/' + BUCKET + '/' + key2, { expiresIn: 300 })).signedURL + '&download=' + encodeURIComponent(name); },
     async load() {
       const rows = await rpc('app_load');
       return rows && rows[0] ? { db: rows[0].data, version: String(rows[0].version) } : { db: emptyDb(), version: null };
