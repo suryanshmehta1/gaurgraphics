@@ -1,5 +1,5 @@
 'use strict';
-// Netlify build: writes the static site into dist/ (pages, 25 service pages, sitemap, robots, assets).
+// Netlify build: writes the static site into dist/ (pages, 25 service pages, sitemap, robots, assets, three.js).
 const fs = require('fs');
 const path = require('path');
 const { services } = require('./services');
@@ -16,6 +16,9 @@ const put = (rel, data) => { const f = path.join(out, rel); fs.mkdirSync(path.di
 
 // copy assets (css, js, fonts, favicon), but not the template html files
 fs.cpSync(seo.PUB, out, { recursive: true, filter: (src) => !/\.html$/.test(src) });
+const vend = (from, to, files) => { fs.mkdirSync(path.join(out, to), { recursive: true }); files.forEach((f) => fs.copyFileSync(path.join(__dirname, from, f), path.join(out, to, f))); };
+vend('node_modules/gsap/dist', 'vendor/gsap', ['gsap.min.js', 'ScrollTrigger.min.js']);
+vend('node_modules/lenis/dist', 'vendor/lenis', ['lenis.min.js']);
 
 put('index.html', site.layout('index.html'));
 put('portal/index.html', site.layout('portal.html'));

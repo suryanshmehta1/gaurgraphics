@@ -10,24 +10,15 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&
 
 const FONT_PRELOAD = '<link rel="preload" href="/fonts/cormorant-garamond-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin><link rel="preload" href="/fonts/hanken-grotesk-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>';
 const icons = (SITE_URL) => `<link rel="icon" href="/favicon.ico" sizes="48x48"><link rel="icon" type="image/png" sizes="32x32" href="/brand/favicon-32.png"><link rel="icon" type="image/png" sizes="192x192" href="/brand/icon-192.png"><link rel="apple-touch-icon" href="/brand/apple-touch-icon.png"><link rel="manifest" href="/manifest.webmanifest"><meta property="og:image" content="${SITE_URL}/brand/og-image.png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta name="twitter:card" content="summary_large_image">${FONT_PRELOAD}`;
-const DEVELOPER = { name: 'Suryansh Mehta', url: 'https://github.com/suryanshmehta1' };
-const footer = () => {
-  const popular = ['visiting-card-printing', 'wedding-card-printing', 'flex-printing', 'photo-frame', 'logo-design', 'id-card-printing'].map((slug) => services.find((s) => s.slug === slug));
-  const col = (title, links) => `<nav aria-label="${title}"><h2>${title}</h2>${links.map(([href, label]) => `<a href="${href}">${esc(label)}</a>`).join('')}</nav>`;
-  return `<footer class="foot" data-theme="dark"><div class="foot-grid">
-<div><p class="foot-name">${esc(shop.name)}</p><address>${esc(shop.address)}<br><a href="tel:${shop.phone}">${shop.phoneDisplay}</a><br><a href="mailto:${shop.email}">${shop.email}</a></address></div>
-${col('Quick links', [['/#services', 'Services'], ['/#how', 'How ordering works'], ['/#reviews', 'Reviews'], ['/#contact', 'Find us'], ['/portal#new', 'Place an order']])}
-${col('Popular', popular.map((s) => ['/services/' + s.slug, s.name]))}
-</div><div class="foot-base"><p>© ${new Date().getFullYear()} ${esc(shop.name)}</p><p>Developed by <a href="${DEVELOPER.url}" rel="noopener">${esc(DEVELOPER.name)}</a></p></div></footer>`;
-};
 const BRAND = '<a class="brand" href="/" aria-label="New Gaur Graphics home"><img src="/brand/logo-emblem.png" alt="" width="36" height="37"><span>Gaur Graphics</span></a>';
 
 function make(SITE_URL) {
   const layout = (file) => {
     const list = services.map((s) => `<li data-g="${s.group}"><a href="/services/${s.slug}"><span class="n">${esc(s.name)}</span><span class="a" aria-hidden="true">&rarr;</span><span class="d">${esc(s.blurb)}</span></a></li>`).join('');
+    const links = services.map((s) => `<a href="/services/${s.slug}">${esc(s.name)} Jodhpur</a>`).join('');
     const offers = services.map((s) => JSON.stringify({ '@type': 'Offer', itemOffered: { '@type': 'Service', name: s.name, url: `${SITE_URL}/services/${s.slug}` } })).join(',');
     return fs.readFileSync(path.join(PUB, file), 'utf8')
-      .replace(/%SERVICE_LIST%/g, list).replace(/%FOOTER%/g, footer()).replace(/%JSONLD_OFFERS%/g, offers)
+      .replace(/%SERVICE_LIST%/g, list).replace(/%SERVICE_LINKS%/g, links).replace(/%JSONLD_OFFERS%/g, offers)
       .replace(/%HEAD_ICONS%/g, icons(SITE_URL)).replace(/%BRAND%/g, BRAND)
       .replace(/%SITE_URL%/g, SITE_URL);
   };
@@ -54,7 +45,7 @@ ${icons(SITE_URL)}
 <link rel="stylesheet" href="/css/style.css">
 ${ld.map((j) => `<script type="application/ld+json">${JSON.stringify(j)}</script>`).join('\n')}
 </head><body class="inner"><a class="skip" href="#main">Skip to content</a>
-<header class="bar solid">${BRAND}<nav><a href="/#services">Services</a><a href="/portal#login">Log in</a><a class="btn small" href="/portal#new/${s.slug}">Order this</a></nav></header>
+<header class="bar solid">${BRAND}<nav><a href="/#services">Services</a><a href="/portal">Track an order</a><a class="btn small" href="/portal#new/${s.slug}">Order this</a></nav></header>
 <main id="main" class="wrap narrow">
 <p class="crumbs"><a href="/">Home</a> / <a href="/#services">Services</a> / ${esc(s.name)}</p>
 <h1 class="page-title">${esc(s.name)} in Jodhpur</h1>
@@ -66,7 +57,7 @@ ${ld.map((j) => `<script type="application/ld+json">${JSON.stringify(j)}</script
 <h2>More ${s.group === 'design' ? 'design' : 'printing'} work</h2>
 <p class="chips">${others.map((x) => `<a href="/services/${x.slug}">${esc(x.name)}</a>`).join('')}</p>
 <h2>Find us</h2><address>${esc(shop.name)}<br>${esc(shop.address)}<br><a href="tel:${shop.phone}">${shop.phoneDisplay}</a><br><a href="mailto:${shop.email}">${shop.email}</a></address>
-</main>${footer()}</body></html>`;
+</main><footer class="foot"><p>${esc(shop.name)}, ${esc(shop.address)}</p></footer></body></html>`;
   }
 
   const sitemap = () => {
